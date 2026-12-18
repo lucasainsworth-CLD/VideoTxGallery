@@ -1,6 +1,9 @@
 const STORAGE_KEY = "cloudinary-video-gallery:selected";
 const LAYER_STORAGE_KEY = "cloudinary-video-gallery:layer-presets";
 const PLAYER_WIDTH = 900;
+const DEFAULT_OVERLAY_TEXT = "Cloudinary Video";
+const MAX_OVERLAY_TEXT = 18;
+const DEFAULT_BAR_COLOR = "51d8ee";
 
 const defaultVideos = [
   { id: "black-evening-suit", name: "Black Evening Suit", source: "https://res.cloudinary.com/demohost/video/upload/v1787601715/Black_Evening_Suit.mp4" },
@@ -23,6 +26,16 @@ function isCloudinaryVideoUrl(value) {
   }
 }
 
+function normalizeOverlayText(value) {
+  const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, MAX_OVERLAY_TEXT) : "";
+  return text || DEFAULT_OVERLAY_TEXT;
+}
+
+// Cloudinary text layers need "," "/" and "%" double-encoded.
+function overlayTextParam(text) {
+  return encodeURIComponent(text).replace(/%(2C|2F|25)/g, "%25$1");
+}
+
 function decodeGalleryConfig(hash) {
   const encoded = new URLSearchParams((hash || "").replace(/^#/, "")).get("cfg");
   if (!encoded) return null;
@@ -35,8 +48,18 @@ function decodeGalleryConfig(hash) {
   }
 }
 
-function encodeGalleryConfig(urls) {
-  const payload = JSON.stringify({ version: 1, videos: urls });
+// Accepts "#51d8ee", "51D8EE", "#5de"; returns 6-digit lowercase hex without "#", or null if invalid.
+function parseHexColor(value) {
+  const match = typeof value === "string" ? value.trim().replace(/^#/, "").match(/^([0-9a-f]{3}|[0-9a-f]{6})$/i) : null;
+  if (!match) return null;
+  const hex = match[1].toLowerCase();
+  return hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+}
+
+function encodeGalleryConfig(urls, overlayText = DEFAULT_OVERLAY_TEXT, barColor = DEFAULT_BAR_COLOR) {
+  const text = normalizeOverlayText(overlayText);
+  const color = parseHexColor(barColor) || DEFAULT_BAR_COLOR;
+  const payload = JSON.stringify({ version: 1, videos: urls, ...(text !== DEFAULT_OVERLAY_TEXT ? { overlayText: text } : {}), ...(color !== DEFAULT_BAR_COLOR ? { barColor: color } : {}) });
   const binary = Array.from(new TextEncoder().encode(payload), (byte) => String.fromCharCode(byte)).join("");
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
@@ -46,7 +69,10 @@ function resolveGalleryVideos(config) {
   return defaultVideos.map((video, index) => ({ ...video, source: isCloudinaryVideoUrl(config.videos[index]) ? config.videos[index] : video.source }));
 }
 
-const videos = resolveGalleryVideos(decodeGalleryConfig(window.location.hash));
+const galleryConfig = decodeGalleryConfig(window.location.hash);
+const videos = resolveGalleryVideos(galleryConfig);
+const overlayText = normalizeOverlayText(galleryConfig?.overlayText);
+const barColor = parseHexColor(galleryConfig?.barColor) || DEFAULT_BAR_COLOR;
 
 const pages = {
   videos: { title: "Video Library", intro: "Select a source video and view attributes in the video inspector." },
@@ -327,6 +353,10 @@ function transformationUrl(source, values) {
   return parts.length ? source.replace("/upload/", `/upload/${parts.join("/")}/`) : source;
 }
 
+function colorizeUrl(url) {
+  return url.split("/").map((part, index) => `<span class="url-seg url-seg-${index % 6}">${escapeHtml(part)}</span>`).join('<span class="url-slash">/</span><wbr>');
+}
+
 function deliveryUrl(source, components) {
   return source.replace("/upload/", `/upload/${components.join("/")}/`);
 }
@@ -401,7 +431,7 @@ function renderTransform() {
     <section class="transform-layout">
       <section class="transform-panel">
         <p class="player-title">Source video</p>
-        <a class="video-url" href="${selected.source}" target="_blank" rel="noreferrer">${selected.source}</a>
+        <a class="video-url" href="${selected.source}" target="_blank" rel="noreferrer">${colorizeUrl(selected.source)}</a>
         <div class="player-stage source-stage">
           <video id="source-player" controls autoplay muted loop playsinline preload="metadata"></video>
         </div>
@@ -409,7 +439,7 @@ function renderTransform() {
       </section>
       <section class="transform-panel">
         <p class="player-title">Transformed Video</p>
-        <a id="transformed-url" class="video-url" href="${selected.source}" target="_blank" rel="noreferrer">${selected.source}</a>
+        <a id="transformed-url" class="video-url" href="${selected.source}" target="_blank" rel="noreferrer">${colorizeUrl(selected.source)}</a>
         <div class="player-stage transformed-stage">
           <video id="transformed-player" controls muted loop playsinline preload="metadata"></video>
         </div>
@@ -450,7 +480,7 @@ function renderTransform() {
   transformControls.querySelector(".reset-link").addEventListener("click", () => {
     transformControls.reset();
     transformedUrlLink.href = selected.source;
-    transformedUrlLink.textContent = selected.source;
+    transformedUrlLink.innerHTML = colorizeUrl(selected.source);
     loadPlayerStats(transformedPlayer, selected.source, "transformed");
     transformedPlayer.play().catch(() => {});
   });
@@ -473,7 +503,7 @@ function renderTransform() {
       fillHeight: form.get("fillHeight"),
     });
     transformedUrlLink.href = nextUrl;
-    transformedUrlLink.textContent = nextUrl;
+    transformedUrlLink.innerHTML = colorizeUrl(nextUrl);
     loadPlayerStats(
       transformedPlayer,
       nextUrl,
@@ -505,14 +535,14 @@ function renderShowcase() {
     { title: "Original", components: ["c_scale,w_700", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Auto-crop to 9:16", components: ["w_600", "c_fill,ar_9:16,g_auto", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Blur pad to square", components: ["c_pad,b_blurred:400:15,w_600,h_600", "vc_auto", "f_auto:video", "q_auto"] },
-    { title: "Text overlay", components: ["c_scale,w_700", "l_text:Montserrat@google_80_700:Cloudinary%20Video", "e_outline:3,co_rgb:e5e7eb", "c_scale,fl_relative,w_0.645", "fl_layer_apply,g_south_west,x_40,y_40", "vc_auto", "f_auto:video", "q_auto"] },
+    { title: "Text overlay", components: ["c_scale,w_700", `l_text:Montserrat@google_80_700:${overlayTextParam(overlayText)}`, "e_outline:3,co_rgb:e5e7eb", "c_scale,fl_relative,w_0.645", "fl_layer_apply,g_south_west,x_40,y_40", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Reverse", components: ["e_reverse", "c_scale,w_700", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Image overlay", components: ["c_fill,g_auto,w_700,h_394", `l_fetch:${imageOverlay}`, "c_scale,fl_relative,w_0.44", "fl_layer_apply,g_south_east,x_20,y_20", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Watermark", components: ["c_scale,w_700", `l_fetch:${watermarkOverlay}`, "c_scale,fl_relative,w_1.0", "fl_layer_apply,g_center", "vc_auto", "f_auto:video", "q_auto"] },
-    { title: "Progress bar", components: ["c_scale,w_700", "e_progressbar:bar:51d8ee:12", "vc_auto", "f_auto:video", "q_auto"] },
+    { title: "Progress bar", components: ["c_scale,w_700", `e_progressbar:bar:${barColor}:12`, "vc_auto", "f_auto:video", "q_auto"] },
     { title: "AI generated highlights (5 sec)", components: ["e_preview", "c_scale,w_700", "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Round Corners", components: ["c_scale,w_700", "r_48", "vc_auto", "f_auto:video", "q_auto"] },
-    { title: "Border", components: ["c_scale,w_700", "bo_12px_solid_rgb:51d8ee", "vc_auto", "f_auto:video", "q_auto"] },
+    { title: "Border", components: ["c_scale,w_700", `bo_12px_solid_rgb:${barColor}`, "vc_auto", "f_auto:video", "q_auto"] },
     { title: "Customized", components: ["c_scale,w_700", "b_rgb:374151,co_rgb:51d8ee,l_text:Georgia_42_bold:%20Hi%20%23name%252C%250A%20you%20forgot%20this%21%20", "fl_layer_apply,g_south_west,x_40,y_40,fl_no_overflow", "vc_auto", "f_auto:video", "q_auto"] },
   ];
 
@@ -650,6 +680,18 @@ function renderSettings() {
           </label>
         `).join("")}
       </div>
+      <label class="settings-field">
+        <span>Showcase overlay text <small>Up to ${MAX_OVERLAY_TEXT} characters, used by the Text overlay on the Showcase page</small></span>
+        <input type="text" maxlength="${MAX_OVERLAY_TEXT}" autocomplete="off" placeholder="${DEFAULT_OVERLAY_TEXT}" value="${escapeHtml(overlayText === DEFAULT_OVERLAY_TEXT ? "" : overlayText)}" data-overlay-text>
+      </label>
+      <label class="settings-field">
+        <span>Playbar &amp; border color <small>Hex code, e.g. #51d8ee. Used by the Progress bar and Border transformations on the Showcase page</small></span>
+        <div class="settings-color">
+          <input type="color" value="#${barColor}" aria-label="Pick a color" data-color-picker>
+          <input type="text" maxlength="7" autocomplete="off" spellcheck="false" placeholder="#${DEFAULT_BAR_COLOR}" value="${barColor === DEFAULT_BAR_COLOR ? "" : "#" + barColor}" data-bar-color>
+        </div>
+        <em class="settings-error" aria-live="polite" data-color-error></em>
+      </label>
       <div class="settings-actions">
         <button class="apply-button" type="submit">Open customized gallery</button>
         <button class="settings-reset" type="button">Reset to gallery defaults</button>
@@ -666,6 +708,10 @@ function renderSettings() {
   const form = document.querySelector("#gallery-settings");
   const shareLink = document.querySelector("#settings-share-link");
   const status = document.querySelector("#settings-status");
+  const overlayInput = form.querySelector("[data-overlay-text]");
+  const colorInput = form.querySelector("[data-bar-color]");
+  const colorPicker = form.querySelector("[data-color-picker]");
+  const colorError = form.querySelector("[data-color-error]");
   const getUrls = () => [...form.querySelectorAll("[data-video-url]")].map((input) => input.value.trim());
   const updateLink = () => {
     const urls = getUrls();
@@ -676,12 +722,18 @@ function renderSettings() {
       input.closest(".settings-field").querySelector(".settings-error").textContent = message;
       if (message) valid = false;
     });
+    const colorText = colorInput.value.trim();
+    const colorValid = !colorText || Boolean(parseHexColor(colorText));
+    colorInput.setAttribute("aria-invalid", String(!colorValid));
+    colorError.textContent = colorValid ? "" : "Enter a hex color like #51d8ee.";
+    if (colorValid) colorPicker.value = `#${parseHexColor(colorText) || DEFAULT_BAR_COLOR}`;
+    else valid = false;
     if (!valid) {
       shareLink.value = "";
       return null;
     }
     const customizedUrl = new URL("videos.html", window.location.href);
-    customizedUrl.hash = `cfg=${encodeGalleryConfig(urls)}`;
+    customizedUrl.hash = `cfg=${encodeGalleryConfig(urls, overlayInput.value, colorInput.value)}`;
     shareLink.value = customizedUrl.href;
     return customizedUrl.href;
   };
@@ -690,6 +742,12 @@ function renderSettings() {
     status.textContent = "";
     updateLink();
   }));
+  colorInput.addEventListener("input", () => { status.textContent = ""; updateLink(); });
+  colorPicker.addEventListener("input", () => { colorInput.value = colorPicker.value; status.textContent = ""; updateLink(); });
+  overlayInput.addEventListener("input", () => {
+    status.textContent = "";
+    updateLink();
+  });
   updateLink();
 
   form.addEventListener("submit", (event) => {
@@ -699,6 +757,8 @@ function renderSettings() {
   });
   document.querySelector(".settings-reset").addEventListener("click", () => {
     form.querySelectorAll("[data-video-url]").forEach((input, index) => { input.value = defaultVideos[index].source; });
+    overlayInput.value = "";
+    colorInput.value = "";
     status.textContent = "Defaults restored.";
     updateLink();
   });
