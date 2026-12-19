@@ -353,8 +353,10 @@ function transformationUrl(source, values) {
   return parts.length ? source.replace("/upload/", `/upload/${parts.join("/")}/`) : source;
 }
 
-function colorizeUrl(url) {
-  return url.split("/").map((part, index) => `<span class="url-seg url-seg-${index % 6}">${escapeHtml(part)}</span>`).join('<span class="url-slash">/</span><wbr>');
+// When baseUrl is given, segments that don't appear in it are marked as new.
+function colorizeUrl(url, baseUrl = null) {
+  const baseParts = baseUrl ? new Set(baseUrl.split("/")) : null;
+  return url.split("/").map((part, index) => `<span class="url-seg url-seg-${index % 6}${baseParts && !baseParts.has(part) ? " url-new" : ""}">${escapeHtml(part)}</span>`).join('<span class="url-slash">/</span><wbr>');
 }
 
 function deliveryUrl(source, components) {
@@ -503,7 +505,7 @@ function renderTransform() {
       fillHeight: form.get("fillHeight"),
     });
     transformedUrlLink.href = nextUrl;
-    transformedUrlLink.innerHTML = colorizeUrl(nextUrl);
+    transformedUrlLink.innerHTML = colorizeUrl(nextUrl, selected.source);
     loadPlayerStats(
       transformedPlayer,
       nextUrl,

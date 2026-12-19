@@ -60,3 +60,13 @@ h1 { max-width: 740px; margin: 0; font-size: clamp(38px, 3.6vw, 52px); font-weig
 .settings-color { display: flex; gap: 10px; align-items: center; }
 .settings-color input[type="color"] { flex: none; width: 44px; height: 38px; padding: 2px; border: 1px solid rgba(185,212,255,.2); border-radius: 8px; background: rgba(3,13,27,.78); cursor: pointer; }
 .settings-color input[type="text"] { flex: 1; }
+.video-url .url-new { margin: 0 -4px; padding: 1px 4px; border-radius: 4px; animation: url-new-flash 2.6s ease-in-out both; }
+@keyframes url-new-flash {
+  0% { background: rgba(255,255,255,0); box-shadow: 0 0 0 0 rgba(255,255,255,0); }
+  18% { background: rgba(255,255,255,.18); box-shadow: 0 0 0 0 rgba(255,255,255,.35); }
+  38% { background: rgba(255,255,255,.34); box-shadow: 0 0 0 4px rgba(255,255,255,0); }
+  58% { background: rgba(255,255,255,.18); box-shadow: 0 0 0 0 rgba(255,255,255,.35); }
+  76% { background: rgba(255,255,255,.34); box-shadow: 0 0 0 4px rgba(255,255,255,0); }
+  100% { background: rgba(255,255,255,0); box-shadow: 0 0 0 0 rgba(255,255,255,0); }
+}
+@media (prefers-reduced-motion: reduce) { .video-url .url-new { animation-duration: 1ms; } }
